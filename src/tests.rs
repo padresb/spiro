@@ -107,3 +107,18 @@ fn drag_keeps_its_direction_and_includes_the_release_point() {
     s.up(400, 950);
     assert_eq!(s.book.active().curve.wheel, 38);
 }
+
+#[test]
+fn info_target_and_first_dial_tip_stay_clear_of_artwork() {
+    let mut b = Book::load("");
+    assert_eq!(view::hit(Page::Editor, 668, 100, &b), None);
+    assert_eq!(view::hit(Page::Editor, 558, 100, &b), Some(Action::Library));
+    let mut c = violet::Canvas::new(720, 1600);
+    let mut bg = Backing::default();
+    let fonts = Typography::load();
+    view::draw(&mut c, &fonts, &b, Page::Editor, None, &mut bg, "");
+    let hint = c.px[1420*720..1490*720].to_vec();
+    b.replace(b.active().adjusted(1, 1));
+    view::draw(&mut c, &fonts, &b, Page::Editor, None, &mut bg, "");
+    assert!(hint != c.px[1420*720..1490*720]);
+}

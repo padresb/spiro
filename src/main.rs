@@ -3,6 +3,21 @@ mod bitmap;
 mod curve;
 mod model;
 mod view;
+mod help;
+
+pub const SUBTITLE: &str = "Draw patterns with gears";
+pub const GUIDE: &[(&str, &str)] = &[
+    ("Turn a wheel",
+     "A pen on a rolling wheel draws the pattern. Drag Wheel up or down to see how the loops change. Tap either side of a dial for a single step."),
+    ("Try a flower",
+     "Set Ring to 72 and Wheel to 24. Raise Pen toward 100% to sharpen the three tips. Turn Wheel one step and watch new loops appear."),
+    ("Move the pen",
+     "Pen sets the distance from the wheel center. At zero the pen draws a circle. Tap Inside to roll outside the ring."),
+    ("Layer colors",
+     "Tap Add layer to keep the first curve underneath. Tap the color or line weight to change the top curve. Undo reverses one edit."),
+    ("Keep a pattern",
+     "Save stores all layers in Library for editing. Export writes a bitmap image of the whole drawing."),
+];
 
 use std::{fs, io, path::Path, time::{Duration, Instant}};
 use std::sync::mpsc::RecvTimeoutError;
@@ -172,15 +187,25 @@ fn main() -> io::Result<()> {
     let dir = Path::new(FOLDER);
     let mut ui = Studio::new(Book::load(&fs::read_to_string(dir.join("book")).unwrap_or_default()));
     let mut deadline = None;
+    let mut guide = help::Guide::default();
     let mut dirty = true;
     loop {
+        dirty |= guide.tick();
         if dirty {
-            view::draw(&mut c, &fonts, &ui.book, ui.page, ui.touch.as_ref().map(|t| t.key), &mut bg, &ui.notice);
+            if !guide.open() {
+                view::draw(&mut c, &fonts, &ui.book, ui.page, ui.touch.as_ref().map(|t| t.key), &mut bg, &ui.notice);
+            }
+            guide.draw(&mut c, &fonts);
             screen.show_all(&c);
             dirty = false;
         }
         let wait = deadline.map_or(Duration::from_secs(3600), |t: Instant| t.saturating_duration_since(Instant::now()));
-        match events.recv_timeout(wait) {
+        match events.recv_timeout(guide.wait(wait)) {
+            Ok(e) if e.kind == violet::device::LIFECYCLE && e.value == violet::device::QUIT => return Ok(()),
+            Ok(e) if e.kind == violet::device::LIFECYCLE && e.value == violet::device::FOCUS_LOST => {
+                guide.cancel_touch();
+                if let Some(t) = ui.touch.take() { ui.book.replace(t.original); }
+            }
             Ok(e) if e.focus_gained() => {
                 if let Some(t) = ui.touch.take() { ui.book.replace(t.original); }
                 ui.confirm = None;
@@ -188,6 +213,7 @@ fn main() -> io::Result<()> {
                 dirty = true;
             }
             Ok(e) if e.low_memory() => bg = Backing::default(),
+            Ok(e) if guide.handle(&e, ui.page == Page::Editor && ui.touch.is_none()) => dirty = true,
             Ok(e) if e.kind == TOUCH_DOWN => {
                 ui.down(e.x, e.y);
                 dirty = true;
@@ -210,7 +236,7 @@ fn main() -> io::Result<()> {
                 deadline = (!ui.notice.is_empty()).then(|| Instant::now() + Duration::from_secs(3));
                 dirty = true;
             }
-            Err(RecvTimeoutError::Timeout) => {
+            Err(RecvTimeoutError::Timeout) if deadline.is_some_and(|t| t <= Instant::now()) => {
                 ui.notice.clear();
                 ui.confirm = None;
                 deadline = None;

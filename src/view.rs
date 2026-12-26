@@ -36,10 +36,8 @@ pub fn hit(page: Page, x: i32, y: i32, b: &Book) -> Option<Action> {
             if page != Page::Editor { return Some(Back); }
             return b.can_undo().then_some(Undo);
         }
-        if x >= 548 {
-            return if page == Page::Editor { Some(Library) }
-                   else { (!b.saved.is_empty()).then_some(Remove) };
-        }
+        if page == Page::Editor && (498..620).contains(&x) { return Some(Library); }
+        if page != Page::Editor && x >= 548 && !b.saved.is_empty() { return Some(Remove); }
     }
     if page != Page::Editor {
         if (1300..1426).contains(&y) && page == Page::Library { return Some(New); }
@@ -135,10 +133,10 @@ fn dial(cv: &mut Canvas, f: &Typography, layer: Layer, i: usize, held: bool) {
 
 fn editor(c: &mut Canvas, f: &Typography, book: &Book, held: Option<Action>, bg: &mut Backing) {
     use Action::*;
-    st::name(c, f, "Spirograph", st::NAME_TOP);
+    crate::help::header_ink(c, f, "Spirograph", crate::SUBTITLE, st::INK, GREY);
     let tone = |act| if held == Some(act) { 1.0_f32 } else { 0.0 };
-    st::words_centred(c, f, "Undo", 36., 49., if !book.can_undo() { 0xFFBDBDC1 } else if held == Some(Undo) { GREY } else { st::INK });
-    st::words_centred(c, f, "Library", 317., 49., if held == Some(Library) { GREY } else { st::INK });
+    st::words_centred(c, f, "Undo", 36., 35., if !book.can_undo() { 0xFFBDBDC1 } else if held == Some(Undo) { GREY } else { st::INK });
+    st::words_centred(c, f, "Library", 279., 35., if held == Some(Library) { GREY } else { st::INK });
 
     bg.paint(c, book);
     let layer = book.active();
@@ -195,7 +193,10 @@ pub fn draw(c: &mut Canvas, f: &Typography, b: &Book, page: Page, held: Option<A
         Page::Library | Page::Remove => library(c, f, b, held, page == Page::Remove),
     }
     let hint = match page {
-        Page::Editor => "Drag a dial up or down to tune the active layer",
+        Page::Editor if b.drawing == [Layer::default()] && b.saved.is_empty() =>
+            "Drag Wheel up to change the pattern.",
+        Page::Editor if b.drawing.len() == 1 => "Tap Add layer to draw over this curve.",
+        Page::Editor => "Drag a dial to change only the top layer.",
         Page::Library => "Open a saved pattern or start fresh",
         Page::Remove => "Tap a design twice to remove it",
     };
